@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoodHabitsMCP: Real Life Quests for your AI agents</title>
+<meta name="description" content="An MCP server that keeps New Year's resolutions alive: walks, sport and chores earn tokens, new AI tasks spend them.">
+<meta property="og:title" content="GoodHabitsMCP: Real Life Quests">
+<meta property="og:description" content="Take a walk, earn tokens, let your AI agents spend them.">
+<meta property="og:image" content="https://weisser-dev.github.io/good-habits-mcp/dashboard.png">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="demo.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="32" height="32">GoodHabitsMCP</a>
+  <a href="https://github.com/weisser-dev/good-habits-mcp">GitHub</a>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div>
+      <h1>This year, your walk pays for your prompts.</h1>
+      <p class="lead">Real Life Quests is an MCP server for people who can't stop building with AI. Walks, sport and chores earn tokens. New AI tasks spend them.</p>
+      <p class="actions"><a class="button" href="#install">Set it up</a> <a href="https://github.com/weisser-dev/good-habits-mcp#readme">Read the docs</a></p>
+    </div>
+
+    <section class="demo" aria-labelledby="demo-title">
+      <div class="demo-head"><h2 id="demo-title">Try it: a week in fast forward</h2><output id="clock"></output></div>
+      <div id="wallet"></div>
+      <ol id="log" aria-live="polite"></ol>
+      <div class="controls">
+        <button data-task="small">New small task</button>
+        <button data-task="large">New large task</button>
+        <button class="quiet" id="skip">Force skip</button>
+        <button class="quiet" id="tomorrow">Sleep until tomorrow</button>
+      </div>
+      <div class="controls" id="quests"></div>
+    </section>
+  </section>
+
+  <section>
+    <h2>Resolutions fail quietly. Agents are there every day.</h2>
+    <div class="prose">
+      <p>One more prompt, one more feature, and suddenly it is dark outside and the laundry is still in the machine. If you spend your evenings with coding agents, a habit app is one more thing to forget. Your agent is the one thing you do open.</p>
+      <p>So the reminder lives there. It began as a single rule in one developer's agent instructions: before a new task, ask whether some housework got done today. It worked, but every session asked at random. GoodHabitsMCP gives all agents one shared memory, so the question comes when it fits.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Rules that respect your work</h2>
+    <dl class="rules">
+      <div><dt>Running work is never interrupted</dt><dd>Only a new request from you can be asked about or declined. A task that has begun is always completed, whatever it costs.</dd></div>
+      <div><dt>One question, not one per session</dt><dd>All agents share the limits: at least 45 minutes apart, four a day at most, never at night. Every number is yours to change.</dd></div>
+      <div><dt>First spend, then the next quest</dt><dd>You are offered a quest only after 80% of your tokens are used up.</dd></div>
+      <div><dt>It knows your subscriptions</dt><dd>Claude Max, Codex Plus and others each get their own included tokens and reset window. Earned tokens work everywhere.</dd></div>
+      <div><dt>Finish the week, use AI freely</dt><dd>Once all required quests of the week are done, tasks cost nothing until Monday.</dd></div>
+      <div><dt>Deadline? Force skip</dt><dd>One button frees the next task or the next few hours. It is counted, not judged.</dd></div>
+    </dl>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>A small page for you, on your own machine</h2>
+      <p>Mark quests as done, add a photo where you asked for proof, and change your plan. Open it on your phone to take the picture right at the gym.</p>
+      <p>Photos stay on your computer. They are never sent to an AI model, and they are deleted after 30 days.</p>
+    </div>
+    <img src="dashboard.png" alt="The dashboard with earned tokens, two AI subscriptions and this week's quests" width="780" height="1500" loading="lazy">
+  </section>
+
+  <section id="install">
+    <h2>Set it up in three steps</h2>
+    <ol class="steps">
+      <li><h3>Install it and choose your quests</h3>
+        <p>You need Node.js 20 or newer. The setup asks for your AI subscriptions, your quests and which of them need a photo.</p>
+        <pre><code>npm install -g github:weisser-dev/good-habits-mcp#v0.1.0
+good-habits init --preset new-year</code></pre></li>
+      <li><h3>Connect every agent you use</h3>
+        <pre><code>claude mcp add --scope user good-habits -- good-habits mcp
+codex mcp add good-habits -- good-habits mcp</code></pre>
+        <p>Any other MCP client works too: run <code>good-habits mcp</code>, or connect to <code>http://localhost:4664/mcp</code>.</p></li>
+      <li><h3>Give your agent a new task</h3>
+        <p>Then go outside for ten minutes when it asks. Your dashboard is at <code>http://localhost:4664</code>.</p></li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <p>Open source under the MIT license. It relies on agents following instructions and on you being honest: a nudge, not a lock. If you feel you cannot stop and it hurts your life, please talk to someone you trust or a professional.</p>
+</footer>
+</body>
+</html>
