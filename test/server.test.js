@@ -182,6 +182,17 @@ test('configuration through MCP', async (t) => {
   assert.deepEqual([settings.maxQuestionsPerDay, settings.taskCosts], [2, { small: 1, medium: 2, large: 6 }]);
 });
 
+test('the login cookie is limited to HTTPS behind an HTTPS address', async () => {
+  const server = await startWeb(store, { host: '127.0.0.1', port: 0, publicUrl: 'https://habits.example' });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/?key=${await store.accessKey()}`, { redirect: 'manual' });
+    assert.match(response.headers.get('set-cookie'), /; Secure$/);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
 test('command line', async () => {
   await assert.rejects(cli('init', '--yes'), /--plan/);
   await cli('init', '--yes', '--preset', 'new-year', '--plan', 'claude-max,codex-plus');
@@ -189,5 +200,7 @@ test('command line', async () => {
   assert.match((await cli('done', 'walk')).stdout, /\+2 tokens/);
   assert.match((await cli('skip', '--hours', '2')).stdout, /Skipping until/);
   assert.match((await cli('link')).stdout, /only listens on this machine/);
+  await store.transact((c) => { c.web.publicUrl = 'https://habits.example'; });
+  assert.match((await cli('link')).stdout, /https:\/\/habits\.example\/\?key=/);
   await assert.rejects(cli('dance'), /Unknown command/);
 });

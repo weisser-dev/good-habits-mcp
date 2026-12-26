@@ -158,7 +158,7 @@ async function handleMcp(store, req, res) {
   await transport.handleRequest(req, res, body);
 }
 
-async function handle(store, accessKey, req, res) {
+async function handle(store, { accessKey, secureCookie }, req, res) {
   const url = new URL(req.url, 'http://internal');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -171,7 +171,7 @@ async function handle(store, accessKey, req, res) {
   if (url.searchParams.has('key') && req.method === 'GET' && sameSecret(url.searchParams.get('key'), accessKey)) {
     url.searchParams.delete('key');
     res.writeHead(302, {
-      'Set-Cookie': `good_habits_key=${accessKey}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`,
+      'Set-Cookie': `good_habits_key=${accessKey}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secureCookie ? '; Secure' : ''}`,
       // Single leading slash, so "//evil.example" cannot turn this into an open redirect.
       Location: `/${url.pathname.replace(/^\/+/, '')}${url.search}`,
     });
@@ -205,10 +205,10 @@ async function handle(store, accessKey, req, res) {
 }
 
 /** Resolves with the listening server; rejects with EADDRINUSE if the port is taken. */
-export async function startWeb(store, { host, port }) {
-  const accessKey = await store.accessKey();
+export async function startWeb(store, { host, port, publicUrl = '' }) {
+  const auth = { accessKey: await store.accessKey(), secureCookie: publicUrl.startsWith('https:') };
   const server = http.createServer((req, res) => {
-    handle(store, accessKey, req, res).catch((error) => {
+    handle(store, auth, req, res).catch((error) => {
       const status = error.status ?? (error instanceof engine.RuleError ? 400 : error instanceof SyntaxError || error instanceof URIError ? 400 : 500);
       if (status === 500) console.error(error);
       if (res.headersSent) return res.destroy();
