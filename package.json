@@ -1,0 +1,42 @@
+{
+  "name": "good-habits-mcp",
+  "version": "0.1.0",
+  "description": "Real Life Quests for people who can't stop prompting: do a real-world habit, earn tokens, let your AI agents spend them.",
+  "type": "module",
+  "bin": {
+    "good-habits": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "public",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/cli.js serve",
+    "test": "node --test",
+    "site": "node site/build.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "habits",
+    "wellbeing",
+    "agents",
+    "new-year-resolutions"
+  ],
+  "author": "weisser-dev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weisser-dev/good-habits-mcp.git"
+  },
+  "homepage": "https://weisser-dev.github.io/good-habits-mcp/",
+  "dependencies": {
+    "@hono/node-server": "1.19.20",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}
