@@ -40,7 +40,7 @@ export function createMcpServer(store) {
 
   tool('get_status', {
     title: 'Token balance and quests',
-    description: 'Tokens per AI subscription, task costs, progress of every quest this week and running tasks. Read-only; use start_task to begin work.',
+    description: 'When the user was last asked and what they answered (lastAsk), quest tokens and real plan usage per AI subscription (realUsage, null if no client reports it), task costs, progress of every quest this week and running tasks. Read-only; use start_task to begin work.',
     inputSchema: {},
     readOnly: true,
   }, (config, state, now) => ({ ...engine.getStatus(config, state, now), dashboard: baseUrl(config) }));
@@ -102,6 +102,8 @@ export function createMcpServer(store) {
       name: z.string().optional().describe('Needed for new quests'),
       question: z.string().optional().describe('Yes/no question to ask the user, e.g. "Have you been outside today?"'),
       timesPerWeek: z.number().int().min(1).max(21).optional(),
+      everyWeeks: z.number().int().min(1).max(12).optional().describe('Count timesPerWeek for this many weeks instead of one: 1 time with everyWeeks 2 = every other week'),
+      windows: z.array(z.object({ start: z.string(), end: z.string() })).max(6).optional().describe('Ask only in these daily time windows, 24h HH:MM, e.g. [{"start":"06:00","end":"11:00"}]. Empty = any time'),
       minutes: z.number().int().min(1).max(600).optional().describe('Rough duration'),
       tokens: z.number().int().min(1).max(20).optional().describe('Reward per completion'),
       required: z.boolean().optional().describe('Required quests are asked about and count towards the weekly goal; others are a bonus'),

@@ -136,6 +136,10 @@ async function api(store, req, route) {
   if (method === 'POST' && resource === 'completions' && action === 'undo') {
     return store.transact((config, state) => engine.undoCompletion(state, id));
   }
+  if (method === 'POST' && resource === 'usage') {
+    const report = await readJson(req);
+    return store.transact((config, state, now) => engine.reportUsage(config, state, now, report));
+  }
   if (method === 'POST' && resource === 'skip') {
     const input = await readJson(req);
     return store.transact((config, state, now) => engine.forceSkip(state, now, input));

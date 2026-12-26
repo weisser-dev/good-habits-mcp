@@ -51,6 +51,8 @@
   <label class="wide">Quest <input name="name" maxlength="80" required></label>
   <label class="wide">Question your agent asks <input name="question" maxlength="200" placeholder="Left empty, it is written for you"></label>
   <label>Times per week <input type="number" name="timesPerWeek" min="1" max="21" required></label>
+  <label>Counted over … weeks <input type="number" name="everyWeeks" min="1" max="12" required></label>
+  <label class="wide">Ask only at these times <input name="windows" pattern="\s*\d\d:\d\d\s*-\s*\d\d:\d\d(\s*,\s*\d\d:\d\d\s*-\s*\d\d:\d\d)*\s*" title="For example 06:00-11:00, 15:30-17:00" placeholder="Any time, or 06:00-11:00, 15:30-17:00"></label>
   <label>Minutes <input type="number" name="minutes" min="1" max="600" required></label>
   <label>Tokens earned <input type="number" name="tokens" min="1" max="20" required></label>
   <label class="check"><input type="checkbox" name="required"> Required</label>

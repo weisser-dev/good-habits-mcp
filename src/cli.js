@@ -1,14 +1,14 @@
 #!/usr/bin/env node
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { claudeUsage, codexUsage, loadRemote, localBackend, remoteBackend, saveRemote } from './client.js';
+import { connectAgents } from './connect.js';
 import * as engine from './engine.js';
-import { createMcpServer } from './mcp.js';
 import { PLANS, PRESETS } from './presets.js';
 import { baseUrl, Store } from './store.js';
 import { VERSION } from './version.js';
-import { startWeb } from './web.js';
 
 const HELP = `good-habits ${VERSION} - Real Life Quests for you and your AI agents
 
@@ -22,6 +22,12 @@ const HELP = `good-habits ${VERSION} - Real Life Quests for you and your AI agen
   good-habits skip [--hours N] [--reason TEXT]
                                     force skip: next task, or N hours
   good-habits link                  personal link for your phone
+  good-habits connect [--url URL --key-file FILE]
+                                    set up Claude Code and Codex on this computer:
+                                    MCP server, skill and plan usage. With --url they
+                                    use a shared server; "-" reads the key from stdin
+  good-habits usage                 report the plan usage of Codex
+  good-habits statusline            status line for Claude Code, reports its plan usage
 
 Data lives in ~/.good-habits (change it with GOOD_HABITS_HOME).`;
 
@@ -36,11 +42,18 @@ const { values: options, positionals: [command = 'help', argument] } = parseArgs
     'public-url': { type: 'string' },
     hours: { type: 'string' },
     reason: { type: 'string' },
+    url: { type: 'string' },
+    'key-file': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
 
 const store = new Store();
+
+async function backend() {
+  const remote = await loadRemote(store);
+  return remote ? remoteBackend(remote) : localBackend(store, await store.transact(baseUrl));
+}
 
 async function init() {
   let presetName = options.preset ?? 'balanced';
@@ -118,6 +131,7 @@ function webConfig() {
 }
 
 async function serve() {
+  const { startWeb } = await import('./web.js');
   const { web, url } = await webConfig();
   await startWeb(store, web);
   console.log(`Dashboard  ${url}\nMCP        ${url}/mcp`);
@@ -127,6 +141,9 @@ async function serve() {
 }
 
 async function mcp() {
+  const [{ createMcpServer }, { startWeb }, { StdioServerTransport }] = await Promise.all([
+    import('./mcp.js'), import('./web.js'), import('@modelcontextprotocol/sdk/server/stdio.js'),
+  ]);
   const { web } = await webConfig();
   // stdout belongs to the protocol. Several sessions may run at once: the first
   // one serves the web view, and another one takes over when it ends.
@@ -141,15 +158,21 @@ async function mcp() {
   process.stdin.on('end', () => process.exit(0));
 }
 
+const span = (minutes) => (minutes >= 1440 ? `${Math.round(minutes / 1440)}d` : `${Math.round(minutes / 60)}h`);
+const formatUsage = (windows) => windows
+  .map(({ minutes, usedPercent }) => `${span(minutes)} ${usedPercent === null ? 'reset' : `${Math.round(usedPercent)}%`}`).join(' · ');
+
 async function status() {
-  const s = await store.transact(engine.getStatus);
+  const s = await (await backend()).status();
   if (!s.setupDone) console.log('Not set up yet, nothing is enforced. Run: good-habits init');
   if (s.weeklyGoalMet) console.log('Weekly goal met: tasks are free until Monday.');
   console.log(`Earned tokens: ${s.earned} (shared by all agents)`);
   for (const sub of s.subscriptions) {
     console.log(`  ${sub.name.padEnd(22)} ${sub.allowanceLeft}/${sub.allowance} included${sub.resetsAt ? `, resets ${new Date(sub.resetsAt).toLocaleString()}` : ''}`);
+    if (sub.realUsage) console.log(`  ${''.padEnd(22)} real usage ${formatUsage(sub.realUsage.windows)}`);
   }
   if (s.forceSkip) console.log(`Force skip active: ${s.forceSkip.until ? `until ${new Date(s.forceSkip.until).toLocaleString()}` : 'next task'}`);
+  if (s.lastAsk) console.log(`Last question: ${s.lastAsk.name}, ${new Date(s.lastAsk.at).toLocaleString()} (${s.lastAsk.answer?.replace('_', ' ') ?? 'no answer yet'})`);
   for (const q of s.quests) {
     console.log(`  ${q.id.padEnd(14)} ${`${q.done}/${q.timesPerWeek}`.padEnd(6)} ${q.status.replace('_', ' ').padEnd(14)} +${q.tokens} ${q.proof === 'photo' ? '(photo) ' : ''}${q.name}`);
   }
@@ -157,8 +180,8 @@ async function status() {
 
 async function done() {
   if (!argument) throw new engine.RuleError('Which quest? See "good-habits status" for the ids.');
-  const { result, url } = await store.transact((config, state, now) => (
-    { result: engine.completeQuest(config, state, now, argument, { via: 'cli' }), url: baseUrl(config) }));
+  const { complete, url } = await backend();
+  const result = await complete(argument);
   if (result.status === 'proof_required') console.log(`This quest needs a photo: ${url}/?proof=${argument}`);
   else if (result.status === 'completed') console.log(`Nice! +${result.tokensEarned} tokens, ${result.earned} earned tokens left`);
   else console.log('Already done, enjoy the rest.');
@@ -166,11 +189,12 @@ async function done() {
 
 async function skip() {
   const input = options.hours ? { mode: 'hours', hours: Number(options.hours) } : { mode: 'next_task' };
-  const result = await store.transact((config, state, now) => engine.forceSkip(state, now, { ...input, reason: options.reason }));
+  const result = await (await backend()).skip({ ...input, reason: options.reason });
   console.log(result.until ? `Skipping until ${new Date(result.until).toLocaleString()}` : 'The next task is free.');
 }
 
 async function link() {
+  if (await loadRemote(store)) throw new engine.RuleError('This computer uses a shared server. Run "good-habits link" there.');
   const key = await store.accessKey();
   const web = await store.transact((config) => ({ ...config.web }));
   const lan = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${web.port}`);
@@ -182,7 +206,49 @@ async function link() {
   }
 }
 
-const commands = { init, serve, mcp, status, done, skip, link, help: () => console.log(HELP) };
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function connect() {
+  let remote = await loadRemote(store);
+  if (options.url) {
+    if (!options['key-file']) throw new engine.RuleError('Pass the access key of the server with --key-file FILE, or - for stdin');
+    const key = (options['key-file'] === '-' ? await readStdin() : await fs.readFile(options['key-file'], 'utf8')).trim();
+    if (!/^[\w-]{20,}$/.test(key)) throw new engine.RuleError('This does not look like an access key');
+    remote = { url: new URL(options.url).href.replace(/\/+$/, ''), key };
+    await remoteBackend(remote).status().catch((error) => { throw new Error(`Could not reach ${remote.url}: ${error.message}`); });
+    await saveRemote(store, remote);
+  }
+  const results = await connectAgents(remote);
+  console.log(results.join('\n') || 'Neither Claude Code nor Codex is installed here.');
+  if (results.length) console.log('Restart open sessions to load the changes.');
+}
+
+async function usage() {
+  const report = await codexUsage();
+  if (report) await (await backend()).usage(report);
+}
+
+/** Must stay quick and quiet: Claude Code runs it after every reply. */
+async function statusline() {
+  const report = claudeUsage(JSON.parse(await readStdin() || '{}'));
+  try {
+    const { usage: send, status: get } = await backend();
+    if (report) await send(report);
+    const { earned, subscriptions } = await get();
+    const plan = subscriptions.find((s) => s.agents.includes('Claude Code')) ?? subscriptions[0];
+    const text = [`Quest tokens ${earned + (plan?.allowanceLeft ?? 0)}`];
+    if (plan?.realUsage) text.push(formatUsage(plan.realUsage.windows));
+    console.log(text.join(' · '));
+  } catch {
+    console.log('Quests offline');
+  }
+}
+
+const commands = { init, serve, mcp, status, done, skip, link, connect, usage, statusline, help: () => console.log(HELP) };
 
 try {
   if (!Object.hasOwn(commands, command)) throw new engine.RuleError(`Unknown command "${command}"\n\n${HELP}`);

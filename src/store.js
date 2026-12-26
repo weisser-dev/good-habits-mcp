@@ -69,7 +69,7 @@ export class Store {
       const savedConfig = await this.#read('config.json');
       const savedState = await this.#read('state.json');
       const config = normalizeConfig(savedConfig.value ?? { subscriptions: [], quests: PRESETS.balanced.quests });
-      const state = savedState.value ?? newState();
+      const state = { ...newState(), ...savedState.value };
       const now = this.now();
       tick(config, state, now);
       const result = await action(config, state, now);

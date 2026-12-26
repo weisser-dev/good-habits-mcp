@@ -23,12 +23,30 @@ export function weekStart(now) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
 }
 
-/** Monday = 1 ... Sunday = 7 */
-const weekday = (now) => ((new Date(now).getDay() + 6) % 7) + 1;
-
-export function inQuietHours({ start, end }, now) {
+/** Days since 1970-01-01 of the local calendar date; immune to daylight saving time. */
+function dayNumber(now) {
   const d = new Date(now);
-  const current = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / (24 * HOUR);
+}
+
+/**
+ * The period a quest is counted in: `weeks` whole weeks, beginning on a Monday.
+ * Periods are aligned to a fixed Monday, so all sessions agree on them.
+ */
+function period(weeks, now) {
+  const monday = new Date(weekStart(now));
+  const week = Math.floor((dayNumber(now) + 3) / 7); // 1970-01-01 was a Thursday
+  const passed = week % weeks;
+  const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - passed * 7).getTime();
+  const day = dayNumber(now) - dayNumber(start) + 1;
+  return { start, day, days: weeks * 7, lastWeek: passed === weeks - 1 };
+}
+
+const clock = (now) => new Date(now).toTimeString().slice(0, 5);
+
+/** True inside a daily time window; it may cross midnight. */
+export function inWindow({ start, end }, now) {
+  const current = clock(now);
   if (start === end) return false;
   return start < end ? current >= start && current < end : current >= start || current < end;
 }
@@ -64,6 +82,13 @@ export function slug(name) {
   return name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
+const isTime = (value) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+function normalizeWindow({ start, end } = {}, label) {
+  if (!isTime(start) || !isTime(end)) throw new RuleError(`${label} needs start and end times like 15:30`);
+  return { start, end };
+}
+
 export function normalizeQuest(input) {
   const name = text(input.name, 'Quest name', 80);
   const id = input.id ?? slug(name);
@@ -72,11 +97,15 @@ export function normalizeQuest(input) {
   }
   const proof = input.proof ?? 'none';
   if (!['none', 'photo'].includes(proof)) throw new RuleError('Quest proof must be "none" or "photo"');
+  const windows = input.windows ?? [];
+  if (!Array.isArray(windows) || windows.length > 6) throw new RuleError('windows must be a list of up to 6 time windows');
   return {
     id,
     name,
     question: input.question ? text(input.question, 'Quest question', 200) : `Have you done "${name}" today?`,
     timesPerWeek: integer(input.timesPerWeek ?? 1, 'timesPerWeek', 1, 21),
+    everyWeeks: integer(input.everyWeeks ?? 1, 'everyWeeks', 1, 12),
+    windows: windows.map((w) => normalizeWindow(w, 'A quest time window')),
     minutes: integer(input.minutes ?? 10, 'minutes', 1, 600),
     tokens: integer(input.tokens ?? 2, 'tokens', 1, 20),
     required: input.required ?? true ? true : false,
@@ -91,18 +120,13 @@ export function normalizeSettings(input = {}) {
     taskCosts: { ...DEFAULT_SETTINGS.taskCosts, ...input.taskCosts },
     quietHours: { ...DEFAULT_SETTINGS.quietHours, ...input.quietHours },
   };
-  for (const edge of ['start', 'end']) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.quietHours[edge])) {
-      throw new RuleError(`quietHours.${edge} must look like 23:30`);
-    }
-  }
   return {
     taskCosts: Object.fromEntries(SIZES.map((z) => [z, integer(s.taskCosts[z], `Cost of a ${z} task`, 0, 100)])),
     askWhenSpentPercent: integer(s.askWhenSpentPercent, 'askWhenSpentPercent', 0, 100),
     askCooldownMinutes: integer(s.askCooldownMinutes, 'askCooldownMinutes', 0, 1440),
     maxQuestionsPerDay: integer(s.maxQuestionsPerDay, 'maxQuestionsPerDay', 0, 50),
     snoozeMinutes: integer(s.snoozeMinutes, 'snoozeMinutes', 1, 1440),
-    quietHours: { start: s.quietHours.start, end: s.quietHours.end },
+    quietHours: normalizeWindow(s.quietHours, 'quietHours'),
     proofRetentionDays: integer(s.proofRetentionDays, 'proofRetentionDays', 0, 3650),
   };
 }
@@ -197,7 +221,8 @@ export function newState() {
     tasks: [],
     skips: [],
     skip: null,
-    ask: { lastAt: 0, lastQuestId: '', day: '', count: 0, snoozed: {}, pausedUntil: 0 },
+    ask: { lastAt: 0, lastQuestId: '', lastAgent: '', lastAnswer: null, day: '', count: 0, snoozed: {}, pausedUntil: 0 },
+    usage: {}, // subscription id -> real plan usage as reported by its agent
   };
 }
 
@@ -269,33 +294,33 @@ function spend(state, subscription, amount, now) {
 // ------------------------------------------------------------------ quests
 
 /**
- * Spreads the weekly target over the week, so a quest only becomes due when
- * the user is behind pace: 7x is due daily, 3x from Tuesday, 1x from Thursday.
+ * Spreads the target over the week, so a quest only becomes due when the user
+ * is behind pace: 7x is due daily, 3x from Tuesday, 1x from Thursday. With
+ * `everyWeeks` the target counts for that many weeks instead of one.
  */
 export function questProgress(config, state, now) {
-  const start = weekStart(now);
   const today = dayKey(now);
-  const day = weekday(now);
-  const daysLeft = 8 - day;
   return config.quests.map((quest) => {
+    const { start, day, days, lastWeek } = period(quest.everyWeeks, now);
+    const daysLeft = days - day + 1;
     const week = state.completions.filter((c) => c.questId === quest.id && !c.undone && c.at >= start && c.at <= now);
     const done = week.length;
     const doneToday = week.filter((c) => dayKey(c.at) === today).length;
-    const perDay = Math.ceil(quest.timesPerWeek / 7);
+    const perDay = Math.ceil(quest.timesPerWeek / days);
     const remaining = Math.max(0, quest.timesPerWeek - done);
-    const behind = done < Math.round((quest.timesPerWeek * day) / 7) || remaining >= daysLeft * perDay;
+    const behind = done < Math.round((quest.timesPerWeek * day) / days) || remaining >= daysLeft * perDay;
     let status = 'upcoming';
     if (remaining === 0) status = 'week_complete';
     else if (doneToday >= perDay) status = 'done_today';
     else if (behind) status = 'due';
-    return { ...quest, done, doneToday, remaining, status, urgency: remaining / (daysLeft * perDay) };
+    return { ...quest, done, doneToday, remaining, status, mayWait: !lastWeek, urgency: remaining / (daysLeft * perDay) };
   });
 }
 
-/** All required quests of this week are done: AI usage is free until Monday. */
+/** All required quests of this week are done: AI usage is free until Monday. Longer periods may wait for their last week. */
 export function weeklyGoalMet(progress) {
   const required = progress.filter((q) => q.required);
-  return required.length > 0 && required.every((q) => q.remaining === 0);
+  return required.length > 0 && required.every((q) => q.remaining === 0 || q.mayWait);
 }
 
 export function completeQuest(config, state, now, questId, { via = 'web', proof = null } = {}) {
@@ -315,6 +340,7 @@ export function completeQuest(config, state, now, questId, { via = 'web', proof 
   state.earned += quest.tokens;
   state.earnedPeak = state.earned;
   delete state.ask.snoozed[questId];
+  if (state.ask.lastQuestId === questId) state.ask.lastAnswer = 'done';
   return { status: 'completed', completionId: completion.id, tokensEarned: quest.tokens, earned: state.earned };
 }
 
@@ -332,6 +358,7 @@ export function postponeQuest(config, state, now, questId) {
   findQuest(config, questId);
   const notBefore = now + config.settings.snoozeMinutes * MINUTE;
   state.ask.snoozed[questId] = notBefore;
+  if (state.ask.lastQuestId === questId) state.ask.lastAnswer = 'not_yet';
   return { status: 'postponed', notBefore: new Date(notBefore).toISOString() };
 }
 
@@ -345,24 +372,26 @@ export function pauseQuestions(state, now, minutes) {
  * Decides whether this new request may carry a question, and which one.
  * All limits are shared by every agent and session.
  */
-function nextQuestion(config, state, now, spentPercent, random) {
+function nextQuestion(config, state, now, { spentPercent, agent }, random) {
   const { ask } = state;
   const { settings } = config;
   if (spentPercent < settings.askWhenSpentPercent) return null;
-  if (now < ask.pausedUntil || inQuietHours(settings.quietHours, now)) return null;
+  if (now < ask.pausedUntil || inWindow(settings.quietHours, now)) return null;
   if (now - ask.lastAt < settings.askCooldownMinutes * MINUTE) return null;
   if (ask.count >= settings.maxQuestionsPerDay) return null;
 
   let open = questProgress(config, state, now)
-    .filter((q) => ['due', 'upcoming'].includes(q.status) && !(ask.snoozed[q.id] > now));
+    .filter((q) => ['due', 'upcoming'].includes(q.status) && !(ask.snoozed[q.id] > now))
+    .filter((q) => !q.windows.length || q.windows.some((w) => inWindow(w, now)));
   if (open.length > 1) open = open.filter((q) => q.id !== ask.lastQuestId);
   if (!open.length) return null;
-  // Required quests that are behind schedule first, bonus quests last.
-  const rank = (q) => (q.required ? 2 : 0) + (q.status === 'due' ? 1 : 0) + q.urgency / 100;
+  // Required quests that are behind schedule first, bonus quests last. Among
+  // equals, a quest whose time window is open now goes before one that can wait.
+  const rank = (q) => (q.required ? 4 : 0) + (q.status === 'due' ? 2 : 0) + (q.windows.length ? 1 : 0) + q.urgency / 100;
   const top = Math.max(...open.map(rank));
   const candidates = open.filter((q) => rank(q) === top);
   const quest = candidates[Math.floor(random() * candidates.length)];
-  Object.assign(ask, { lastAt: now, lastQuestId: quest.id, count: ask.count + 1 });
+  Object.assign(ask, { lastAt: now, lastQuestId: quest.id, lastAgent: agent, lastAnswer: null, count: ask.count + 1 });
   return { questId: quest.id, question: quest.question, minutes: quest.minutes, tokens: quest.tokens, proof: quest.proof };
 }
 
@@ -409,7 +438,7 @@ export function startTask(config, state, now, input, random = Math.random) {
     coveredBy,
     cost: paid.fromAllowance + paid.fromEarned,
     wallet: after,
-    ask: coveredBy === 'tokens' ? nextQuestion(config, state, now, after.spentPercent, random) : null,
+    ask: coveredBy === 'tokens' ? nextQuestion(config, state, now, { spentPercent: after.spentPercent, agent }, random) : null,
   };
 }
 
@@ -472,21 +501,79 @@ export function cancelSkip(state) {
   return { status: 'skip_cancelled' };
 }
 
+// -------------------------------------------------------------- real usage
+
+/**
+ * Stores how much of a plan is really used, as reported by the agent's own
+ * client. It is shown to the user and does not change any token.
+ */
+export function reportUsage(config, state, now, { agent = '', subscription, at = now, windows }) {
+  const plan = resolveSubscription(config, { subscription, agent });
+  if (!plan) throw new RuleError('Add a subscription first');
+  if (!Array.isArray(windows) || !windows.length || windows.length > 10) throw new RuleError('windows must list 1 to 10 usage windows');
+  if (!Number.isFinite(at) || at > now + 5 * MINUTE) throw new RuleError('at must be a time in the past, in milliseconds');
+  const reported = windows.map(({ minutes, usedPercent, resetsAt }) => {
+    if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 1000) throw new RuleError('usedPercent must be a percentage');
+    if (!Number.isFinite(resetsAt)) throw new RuleError('resetsAt must be a time in milliseconds');
+    return { minutes: integer(minutes, 'minutes', 1, 100_000), usedPercent: Math.round(usedPercent * 10) / 10, resetsAt };
+  });
+  const known = state.usage[plan.id];
+  state.usage[plan.id] = {
+    at: Math.max(at, known?.at ?? 0),
+    agent: text(agent || plan.name, 'Agent name', 80),
+    windows: reported.map((next) => newerWindow(known?.windows.find((w) => w.minutes === next.minutes), next)),
+  };
+  return { status: 'saved', subscription: plan.id };
+}
+
+/**
+ * Idle sessions keep reporting old numbers. Usage only grows within a window,
+ * so the later window wins, and within the same window the higher value.
+ */
+function newerWindow(known, next) {
+  if (!known) return next;
+  const sameWindow = Math.abs(known.resetsAt - next.resetsAt) < 5 * MINUTE;
+  if (sameWindow) return known.usedPercent > next.usedPercent ? known : next;
+  return known.resetsAt > next.resetsAt ? known : next;
+}
+
+function realUsage(state, id, now) {
+  const usage = state.usage[id];
+  if (!usage) return null;
+  return {
+    reportedAt: new Date(usage.at).toISOString(),
+    reportedBy: usage.agent,
+    // A window that has reset since the report says nothing about the present.
+    windows: usage.windows.map(({ minutes, usedPercent, resetsAt }) => (resetsAt > now
+      ? { minutes, usedPercent, resetsAt: new Date(resetsAt).toISOString() }
+      : { minutes, usedPercent: null, resetsAt: null })),
+  };
+}
+
 // ------------------------------------------------------------------ status
+
+function lastQuestion(config, state) {
+  const { lastAt, lastQuestId, lastAgent, lastAnswer } = state.ask;
+  if (!lastAt) return null;
+  const name = config.quests.find((q) => q.id === lastQuestId)?.name ?? lastQuestId;
+  return { at: new Date(lastAt).toISOString(), questId: lastQuestId, name, askedBy: lastAgent || null, answer: lastAnswer ?? null };
+}
 
 export function getStatus(config, state, now) {
   const quests = questProgress(config, state, now);
   return {
     setupDone: isSetUp(config),
     earned: state.earned,
-    subscriptions: config.subscriptions.map((s) => ({ name: s.name, agents: s.agents, ...wallet(state, s) })),
+    subscriptions: config.subscriptions.map((s) => ({ name: s.name, agents: s.agents, ...wallet(state, s), realUsage: realUsage(state, s.id, now) })),
     taskCosts: config.settings.taskCosts,
+    lastAsk: lastQuestion(config, state),
+    nextAskNotBefore: new Date(Math.max(state.ask.lastAt + config.settings.askCooldownMinutes * MINUTE, state.ask.pausedUntil, now)).toISOString(),
     questionsToday: { asked: state.ask.count, max: config.settings.maxQuestionsPerDay },
     weeklyGoalMet: weeklyGoalMet(quests),
     forceSkip: state.skip,
     skipsThisWeek: state.skips.filter((s) => s.at >= weekStart(now)).length,
     questionsPausedUntil: state.ask.pausedUntil > now ? new Date(state.ask.pausedUntil).toISOString() : null,
-    quests: quests.map(({ urgency, ...quest }) => quest),
+    quests: quests.map(({ urgency, mayWait, ...quest }) => quest),
     runningTasks: state.tasks.filter((t) => !t.finishedAt).map(({ id, title, size, agent, subscription, startedAt }) => (
       { id, title, size, agent, subscription, startedAt: new Date(startedAt).toISOString() })),
   };

@@ -30,9 +30,14 @@ function add(kind, values) {
   return row;
 }
 
+const parseWindows = (text) => text.split(',').filter((part) => part.trim()).map((part) => {
+  const [start, end] = part.split('-').map((value) => value.trim());
+  return { start, end };
+});
+
 const rows = (kind) => [...$(`${kind}s`).children].map((row) => ({ ...read(row), id: row.dataset.id }));
 
-$('add-quest').onclick = () => add('quest', { timesPerWeek: 3, minutes: 10, tokens: 2, required: true })
+$('add-quest').onclick = () => add('quest', { timesPerWeek: 3, everyWeeks: 1, minutes: 10, tokens: 2, required: true })
   .querySelector('input').focus();
 
 $('form').onsubmit = async (event) => {
@@ -40,7 +45,7 @@ $('form').onsubmit = async (event) => {
   const { start, end, small, medium, large, ...rest } = read($('settings'));
   const body = {
     subscriptions: rows('subscription').map((s) => ({ ...s, agents: s.agents.split(',').map((a) => a.trim()).filter(Boolean) })),
-    quests: rows('quest').map((q) => ({ ...q, question: q.question || undefined, proof: q.proof ? 'photo' : 'none' })),
+    quests: rows('quest').map((q) => ({ ...q, question: q.question || undefined, proof: q.proof ? 'photo' : 'none', windows: parseWindows(q.windows) })),
     settings: { ...settings, ...rest, quietHours: { start, end }, taskCosts: { small, medium, large } },
   };
   $('save').disabled = true;
@@ -62,7 +67,7 @@ try {
   if (!response.ok) throw new Error(config.error);
   settings = config.settings;
   config.subscriptions.forEach((s) => add('subscription', s));
-  config.quests.forEach((q) => add('quest', q));
+  config.quests.forEach((q) => add('quest', { ...q, windows: q.windows.map((w) => `${w.start}-${w.end}`) }));
   fill($('settings'), { ...settings, ...settings.quietHours, ...settings.taskCosts });
   $('plan').append(new Option('Choose…', ''), ...config.plans.map((p) => new Option(p.name, p.id)), new Option('Another plan', 'other'));
   $('plan').onchange = ({ target }) => {

@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY src ./src
 COPY public ./public
+COPY skills ./skills
 RUN ln -s /app/src/cli.js /usr/local/bin/good-habits && mkdir -m 700 /data && chown node:node /data
 USER node
 VOLUME /data
