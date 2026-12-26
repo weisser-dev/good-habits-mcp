@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real Life Quests</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><img src="/icon.svg" alt=""><strong>Real Life Quests</strong><a href="/setup">Setup</a></header>
+<main>
+  <section class="wallet" aria-labelledby="earned">
+    <h1 id="earned">Loading…</h1>
+    <div class="coins" id="coins" aria-hidden="true"></div>
+    <p id="summary" class="soft"></p>
+    <div id="plans"></div>
+  </section>
+
+  <h2>Quests this week</h2>
+  <ul id="quests"></ul>
+
+  <section class="skip">
+    <h2>In the middle of something?</h2>
+    <p id="skip-state" class="soft"></p>
+    <div class="row" id="skip-buttons">
+      <button data-skip="next_task">Force skip the next task</button>
+      <button class="quiet" data-skip="hours" data-hours="2">Skip for 2 hours</button>
+      <button class="quiet" data-skip="hours" data-hours="8">Skip for 8 hours</button>
+    </div>
+    <div class="row" id="skip-cancel" hidden><button class="quiet">Cancel the skip</button></div>
+  </section>
+
+  <section id="running-section" hidden><h2>Running AI tasks</h2><ul id="running" class="log"></ul></section>
+  <section id="recent-section" hidden><h2>Recently done</h2><ul id="recent" class="log"></ul></section>
+</main>
+<div id="message" role="status"></div>
+</body>
+</html>

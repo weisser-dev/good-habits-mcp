@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup · Real Life Quests</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/setup.js"></script>
+</head>
+<body>
+<header><img src="/icon.svg" alt=""><strong>Setup</strong><a href="/">Back to quests</a></header>
+<main>
+  <form id="form">
+    <h2>1. Your AI subscriptions</h2>
+    <p class="soft">Each plan includes some tokens per reset window. Agents spend those first, then the tokens you earned. The numbers are suggestions, not your provider's real limits.</p>
+    <div id="subscriptions"></div>
+    <div class="row"><label>Add a plan <select id="plan"></select></label></div>
+
+    <h2>2. Your quests</h2>
+    <p class="soft">Start smaller than your resolutions. Required quests count towards the weekly goal, the others are a bonus.</p>
+    <div id="quests"></div>
+    <div class="row"><button type="button" class="quiet" id="add-quest">Add a quest</button></div>
+
+    <h2>3. When agents may ask</h2>
+    <fieldset id="settings"><div class="fields">
+      <label>Ask once this % is spent <input type="number" name="askWhenSpentPercent" min="0" max="100" required></label>
+      <label>Minutes between questions <input type="number" name="askCooldownMinutes" min="0" max="1440" required></label>
+      <label>Questions per day, at most <input type="number" name="maxQuestionsPerDay" min="0" max="50" required></label>
+      <label>Minutes to wait after “not yet” <input type="number" name="snoozeMinutes" min="1" max="1440" required></label>
+      <label>Quiet from <input type="time" name="start" required></label>
+      <label>Quiet until <input type="time" name="end" required></label>
+      <label>Small task costs <input type="number" name="small" min="0" max="100" required></label>
+      <label>Medium task costs <input type="number" name="medium" min="0" max="100" required></label>
+      <label>Large task costs <input type="number" name="large" min="0" max="100" required></label>
+      <label>Keep photos for days <input type="number" name="proofRetentionDays" min="0" max="3650" required></label>
+    </div></fieldset>
+    <div class="row"><button id="save">Save setup</button></div>
+  </form>
+</main>
+<div id="message" role="status"></div>
+
+<template id="subscription-template"><fieldset><div class="fields">
+  <label class="wide">Subscription <input name="name" maxlength="60" required></label>
+  <label class="wide">Agents on this plan, separated by commas <input name="agents" placeholder="Claude Code"></label>
+  <label>Included tokens <input type="number" name="allowance" min="0" max="100" required></label>
+  <label>Resets every … hours <input type="number" name="resetHours" min="1" max="744" required></label>
+  <button type="button" class="quiet" data-remove>Remove</button>
+</div></fieldset></template>
+<template id="quest-template"><fieldset><div class="fields">
+  <label class="wide">Quest <input name="name" maxlength="80" required></label>
+  <label class="wide">Question your agent asks <input name="question" maxlength="200" placeholder="Left empty, it is written for you"></label>
+  <label>Times per week <input type="number" name="timesPerWeek" min="1" max="21" required></label>
+  <label>Minutes <input type="number" name="minutes" min="1" max="600" required></label>
+  <label>Tokens earned <input type="number" name="tokens" min="1" max="20" required></label>
+  <label class="check"><input type="checkbox" name="required"> Required</label>
+  <label class="check"><input type="checkbox" name="proof"> Photo as proof</label>
+  <button type="button" class="quiet" data-remove>Remove</button>
+</div></fieldset></template>
+</body>
+</html>
