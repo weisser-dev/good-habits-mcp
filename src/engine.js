@@ -144,6 +144,7 @@ export function normalizeConfig(input) {
   assertUnique(subscriptions, 'subscriptions');
   const web = { ...DEFAULT_WEB, ...input.web };
   integer(web.port, 'web.port', 0, 65535);
+  if (web.publicUrl && !/^https?:\/\/[^\s/]+/.test(web.publicUrl)) throw new RuleError('web.publicUrl must start with http:// or https://');
   return { subscriptions, quests, settings: normalizeSettings(input.settings), web };
 }
 

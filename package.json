@@ -1,6 +1,6 @@
 {
   "name": "good-habits-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Real Life Quests for people who can't stop prompting: do a real-world habit, earn tokens, let your AI agents spend them.",
   "type": "module",
   "bin": {

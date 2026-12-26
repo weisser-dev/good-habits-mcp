@@ -20,3 +20,18 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run site
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t good-habits .
+      - name: Start read-only and check health and time zone
+        run: |
+          docker run -d --name habits --read-only --cap-drop ALL -e TZ=Europe/Berlin good-habits
+          for _ in $(seq 20); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' habits)" = healthy ] && break
+            sleep 1
+          done
+          docker exec habits good-habits status
+          docker exec habits node -e "if (new Date(0).getHours() !== 1) process.exit(1)"
+          test "$(docker inspect -f '{{.State.Health.Status}}' habits)" = healthy

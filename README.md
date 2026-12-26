@@ -38,7 +38,7 @@ The rules, all adjustable:
 You need Node.js 20 or newer.
 
 ```sh
-npm install -g github:weisser-dev/good-habits-mcp#v0.1.0
+npm install -g github:weisser-dev/good-habits-mcp#v0.2.0
 good-habits init --preset new-year     # or: balanced, household
 ```
 
@@ -80,6 +80,38 @@ good-habits link     # personal link, open it once on your phone
 ```
 
 Agents on other computers connect to `http://<address>:4664/mcp` with the header `Authorization: Bearer <key>`; the key is the last part of that link. The connection is plain HTTP, so use it only in a network you trust or put an HTTPS proxy in front and set `web.publicUrl` in `config.json`.
+
+### Docker
+
+One container can serve all your computers and agents. The image is built from this repository:
+
+```yaml
+services:
+  good-habits:
+    build: https://github.com/weisser-dev/good-habits-mcp.git#v0.2.0
+    command: ["serve", "--host", "0.0.0.0", "--public-url", "https://habits.example.com"]
+    environment:
+      TZ: Europe/Berlin       # decides when a day, a week and the quiet hours begin
+    volumes:
+      - ./data:/data          # must be writable for user id 1000
+    ports:
+      - "4664:4664"
+```
+
+Connect the agents with the key from `docker compose exec good-habits good-habits link`:
+
+```sh
+claude mcp add --scope user --transport http good-habits https://habits.example.com/mcp --header "Authorization: Bearer <key>"
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.good-habits]
+url = "https://habits.example.com/mcp"
+http_headers = { Authorization = "Bearer <key>" }
+```
+
+An agent that only has SSH access to the Docker host can use MCP over stdio: `ssh <host> docker exec -i <container> good-habits mcp`.
 
 ## Subscriptions
 

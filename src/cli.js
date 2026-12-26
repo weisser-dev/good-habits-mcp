@@ -14,7 +14,7 @@ const HELP = `good-habits ${VERSION} - Real Life Quests for you and your AI agen
 
   good-habits init [--preset balanced|new-year|household] [--plan ID,...] [--yes]
                                     choose AI plans, quests and photo proof
-  good-habits serve [--host H] [--port P]
+  good-habits serve [--host H] [--port P] [--public-url URL]
                                     web view + MCP over HTTP at /mcp
   good-habits mcp                   MCP over stdio, also opens the web view
   good-habits status                balance and quests of this week
@@ -33,6 +33,7 @@ const { values: options, positionals: [command = 'help', argument] } = parseArgs
     yes: { type: 'boolean', short: 'y' },
     host: { type: 'string' },
     port: { type: 'string' },
+    'public-url': { type: 'string' },
     hours: { type: 'string' },
     reason: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -111,6 +112,7 @@ function webConfig() {
   return store.transact((config) => {
     if (options.host) config.web.host = options.host;
     if (options.port) config.web.port = Number(options.port);
+    if (options['public-url'] !== undefined) config.web.publicUrl = options['public-url'];
     return { web: { ...config.web }, url: baseUrl(config) };
   });
 }
