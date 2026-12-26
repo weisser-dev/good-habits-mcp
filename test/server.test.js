@@ -193,6 +193,64 @@ test('the login cookie is limited to HTTPS behind an HTTPS address', async () =>
   }
 });
 
+test('real usage arrives through the API', async () => {
+  const windows = [{ minutes: 300, usedPercent: 41.5, resetsAt: Date.now() + 3_600_000 }];
+  assert.equal((await send('POST', '/api/usage', { agent: 'Claude Code', windows })).status, 200);
+  assert.equal((await send('POST', '/api/usage', { agent: 'Claude Code', windows: [{}] })).status, 400);
+  const { subscriptions } = await (await send('GET', '/api/status')).json();
+  assert.equal(subscriptions[0].realUsage.windows[0].usedPercent, 41.5);
+});
+
+test('connect sets up both agents, twice without duplicates, and keeps their settings', async () => {
+  const home = await fs.mkdtemp(path.join(root, 'user-'));
+  const bin = path.join(home, 'bin');
+  await fs.mkdir(path.join(home, '.claude'), { recursive: true });
+  await fs.mkdir(path.join(home, '.codex'));
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }));
+  await fs.writeFile(path.join(home, '.codex', 'config.toml'), 'model = "x"\n\n[mcp_servers.other]\ncommand = "o"\n');
+  await fs.writeFile(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  await fs.writeFile(path.join(bin, 'codex'), '#!/bin/sh\n', { mode: 0o755 });
+  const key = path.join(home, 'key');
+  await fs.writeFile(key, await store.accessKey());
+  const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, GOOD_HABITS_HOME: path.join(home, 'client') };
+  const call = (args, input) => new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [CLI, ...args], { env }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+    child.stdin.end(input);
+  });
+  for (let i = 0; i < 2; i += 1) {
+    assert.match(await call(['connect', '--url', base, '--key-file', key]), /Claude Code: MCP, skill.*\nCodex: MCP, skill/);
+  }
+
+  const settings = JSON.parse(await fs.readFile(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(settings.theme, 'dark');
+  assert.deepEqual(settings.hooks.UserPromptSubmit.map((h) => h.hooks[0].command.slice(0, 4)), ['mine', 'echo']);
+  const { stdout } = await run('sh', ['-c', settings.hooks.UserPromptSubmit[1].hooks[0].command]);
+  assert.match(stdout, /call start_task before you begin/);
+  const toml = await fs.readFile(path.join(home, '.codex', 'config.toml'), 'utf8');
+  assert.match(toml, /^notify = \["good-habits", "usage"\]\nmodel = "x"\n\n\[mcp_servers\.other\]\ncommand = "o"\n\n\[mcp_servers\.good-habits\]\nurl = "http/);
+  assert.equal(toml.match(/good-habits\]/g).length, 1);
+  for (const skill of ['.claude/skills', '.agents/skills']) {
+    assert.match(await fs.readFile(path.join(home, skill, 'good-habits', 'SKILL.md'), 'utf8'), /^---\nname: good-habits\n/);
+  }
+
+  // The command line now talks to the shared server, and usage reports arrive there.
+  const day = path.join(home, '.codex', 'sessions', '2027', '01', '01');
+  await fs.mkdir(day, { recursive: true });
+  const reset = Math.round(Date.now() / 1000) + 3600;
+  const line = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    payload: { rate_limits: { limit_id: 'codex', primary: { used_percent: 13, window_minutes: 300, resets_at: reset }, secondary: null } },
+  });
+  await fs.writeFile(path.join(day, 'rollout.jsonl'), `${line}\n{"rate_limits": half`);
+  await send('PUT', '/api/config', { ...config, subscriptions: [...config.subscriptions, { name: 'Codex Plus', agents: ['Codex'] }] });
+  await call(['usage']);
+  const bar = await call(['statusline'], JSON.stringify({ rate_limits: { five_hour: { used_percentage: 42.3, resets_at: reset } } }));
+  assert.equal(bar, 'Quest tokens 2 · 5h 42%\n');
+  assert.equal(await call(['statusline'], '{}'), 'Quest tokens 2 · 5h 42%\n');
+  assert.match(await call(['status']), /real usage 5h 42%[\s\S]*real usage 5h 13%/);
+});
+
 test('command line', async () => {
   await assert.rejects(cli('init', '--yes'), /--plan/);
   await cli('init', '--yes', '--preset', 'new-year', '--plan', 'claude-max,codex-plus');

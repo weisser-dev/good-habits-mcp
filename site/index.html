@@ -54,7 +54,8 @@
       <div><dt>Running work is never interrupted</dt><dd>Only a new request from you can be asked about or declined. A task that has begun is always completed, whatever it costs.</dd></div>
       <div><dt>One question, not one per session</dt><dd>All agents share the limits: at least 45 minutes apart, four a day at most, never at night. Every number is yours to change.</dd></div>
       <div><dt>First spend, then the next quest</dt><dd>You are offered a quest only after 80% of your tokens are used up.</dd></div>
-      <div><dt>It knows your subscriptions</dt><dd>Claude Max, Codex Plus and others each get their own included tokens and reset window. Earned tokens work everywhere.</dd></div>
+      <div><dt>It knows your subscriptions</dt><dd>Claude Max, Codex Plus and others each get their own included tokens and reset window. Earned tokens work everywhere, and you see how full your plan really is.</dd></div>
+      <div><dt>Questions at the right time</dt><dd>Sport in the morning, the dog at noon, fresh sheets every two weeks: each quest has its own rhythm and hours.</dd></div>
       <div><dt>Finish the week, use AI freely</dt><dd>Once all required quests of the week are done, tasks cost nothing until Monday.</dd></div>
       <div><dt>Deadline? Force skip</dt><dd>One button frees the next task or the next few hours. It is counted, not judged.</dd></div>
     </dl>
@@ -66,7 +67,7 @@
       <p>Mark quests as done, add a photo where you asked for proof, and change your plan. Open it on your phone to take the picture right at the gym.</p>
       <p>Photos stay on your computer. They are never sent to an AI model, and they are deleted after 30 days.</p>
     </div>
-    <img src="dashboard.png" alt="The dashboard with earned tokens, two AI subscriptions and this week's quests" width="780" height="1500" loading="lazy">
+    <img src="dashboard.png" alt="The dashboard with earned tokens, two AI subscriptions and this week's quests" width="780" height="1800" loading="lazy">
   </section>
 
   <section id="install">
@@ -74,11 +75,11 @@
     <ol class="steps">
       <li><h3>Install it and choose your quests</h3>
         <p>You need Node.js 20 or newer. The setup asks for your AI subscriptions, your quests and which of them need a photo.</p>
-        <pre><code>npm install -g github:weisser-dev/good-habits-mcp#v0.2.0
+        <pre><code>npm install -g github:weisser-dev/good-habits-mcp#v0.3.0
 good-habits init --preset new-year</code></pre></li>
       <li><h3>Connect every agent you use</h3>
-        <pre><code>claude mcp add --scope user good-habits -- good-habits mcp
-codex mcp add good-habits -- good-habits mcp</code></pre>
+        <pre><code>good-habits connect</code></pre>
+        <p>This sets up Claude Code and Codex with the MCP server and a skill that tells them when to ask.</p>
         <p>Any other MCP client works too: run <code>good-habits mcp</code>, or connect to <code>http://localhost:4664/mcp</code>.</p></li>
       <li><h3>Give your agent a new task</h3>
         <p>Then go outside for ten minutes when it asks. Your dashboard is at <code>http://localhost:4664</code>.</p></li>

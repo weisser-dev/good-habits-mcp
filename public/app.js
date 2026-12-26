@@ -81,7 +81,8 @@ function questRow(quest) {
   const week = Array.from({ length: quest.timesPerWeek }, (_, i) => el('i', { className: i < quest.done ? 'on' : '' }));
   const finished = ['done_today', 'week_complete'].includes(quest.status);
   const details = [
-    finished ? null : LABELS[quest.status], `${quest.done} of ${quest.timesPerWeek}`,
+    finished ? null : LABELS[quest.status], `${quest.done} of ${quest.timesPerWeek}${quest.everyWeeks > 1 ? ` in ${quest.everyWeeks} weeks` : ''}`,
+    quest.windows.map((w) => `${w.start}–${w.end}`).join(', '),
     finished ? null : `${quest.minutes} min`, finished ? null : `earns ${quest.tokens}`, quest.required ? null : 'bonus',
   ].filter(Boolean).join(' · ');
   return el('li', { className: `quest${finished ? ' finished' : ''}${quest.id === wantedProof && !finished ? ' asked' : ''}` },
@@ -95,7 +96,24 @@ function planRow(plan) {
   return el('div', { className: 'plan' },
     el('strong', { textContent: plan.name }),
     el('div', { className: 'coins', ariaHidden: 'true' }, ...coins(plan.allowanceLeft, plan.allowance)),
-    el('div', { className: 'soft small', textContent: `${plan.allowanceLeft} of ${plan.allowance} included tokens left, ${reset}` }));
+    el('div', { className: 'soft small', textContent: `${plan.allowanceLeft} of ${plan.allowance} included tokens left, ${reset}` }),
+    ...(plan.realUsage?.windows ?? []).map(usageRow));
+}
+
+const time = (value) => new Date(value).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const span = (minutes) => (minutes >= 1440 ? `${Math.round(minutes / 1440)} days` : `${Math.round(minutes / 60)} hours`);
+
+function usageRow({ minutes, usedPercent, resetsAt }) {
+  if (usedPercent === null) return el('div', { className: 'soft small', textContent: `Real usage, ${span(minutes)}: has reset` });
+  const label = `Real usage, ${span(minutes)}: ${Math.round(usedPercent)}%, resets ${time(resetsAt)}`;
+  return el('div', { className: 'usage' }, el('span', { className: 'soft small', textContent: label }),
+    el('progress', { max: 100, value: Math.min(100, usedPercent), ariaLabel: label }));
+}
+
+function lastAskText({ lastAsk, questionsToday, nextAskNotBefore }) {
+  const answer = { done: 'done', not_yet: 'not yet' }[lastAsk.answer] ?? 'no answer yet';
+  const next = questionsToday.asked >= questionsToday.max ? 'no more today' : `next one from ${time(nextAskNotBefore)} at the earliest`;
+  return `Last question: ${lastAsk.name}, ${time(lastAsk.at)}${lastAsk.askedBy ? ` by ${lastAsk.askedBy}` : ''} (${answer}). ${questionsToday.asked} of ${questionsToday.max} today, ${next}.`;
 }
 
 function render(status) {
@@ -107,6 +125,8 @@ function render(status) {
   if (status.setupDone) $('summary').textContent = `Shared by all your agents. A small task costs ${small}, medium ${medium}, large ${large}.`;
   else $('summary').replaceChildren('Nothing is enforced yet. ', el('a', { href: '/setup', textContent: 'Add your AI subscriptions' }), ' to start.');
   $('plans').replaceChildren(...status.subscriptions.map(planRow));
+  $('last-ask').hidden = !status.lastAsk;
+  if (status.lastAsk) $('last-ask').textContent = lastAskText(status);
 
   const order = ['due', 'upcoming', 'done_today', 'week_complete'];
   const quests = [...status.quests].sort((a, b) => (b.id === wantedProof) - (a.id === wantedProof) || order.indexOf(a.status) - order.indexOf(b.status));

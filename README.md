@@ -38,7 +38,7 @@ The rules, all adjustable:
 You need Node.js 20 or newer.
 
 ```sh
-npm install -g github:weisser-dev/good-habits-mcp#v0.2.0
+npm install -g github:weisser-dev/good-habits-mcp#v0.3.0
 good-habits init --preset new-year     # or: balanced, household
 ```
 
@@ -46,19 +46,18 @@ good-habits init --preset new-year     # or: balanced, household
 
 ### Connect your agents
 
-Connect every agent you use. They all share the state in `~/.good-habits`.
-
-**Claude Code**
-
 ```sh
-claude mcp add --scope user good-habits -- good-habits mcp
+good-habits connect
 ```
 
-**Codex**
+This finds Claude Code and Codex on your computer and sets them up. You can repeat it after every update.
 
-```sh
-codex mcp add good-habits -- good-habits mcp
-```
+| | Claude Code | Codex |
+| --- | --- | --- |
+| MCP server | yes | yes |
+| Skill `good-habits`: when to start and finish a task, when to ask | `~/.claude/skills` | `~/.agents/skills` |
+| Reminder of the skill with every message | `UserPromptSubmit` hook | not needed |
+| Real plan usage | status line, if you have none | `notify` command, if you have none |
 
 **Other MCP clients** (Cursor, Gemini CLI, Claude Desktop and more)
 
@@ -66,7 +65,7 @@ codex mcp add good-habits -- good-habits mcp
 { "mcpServers": { "good-habits": { "command": "good-habits", "args": ["mcp"] } } }
 ```
 
-The server explains the rules to the agent by itself. Some clients ignore these server instructions; for them, copy [examples/AGENTS.md](examples/AGENTS.md) into your global agent instructions.
+The server explains the rules to every client by itself. Some clients ignore these server instructions; for them, copy [the skill](skills/good-habits/SKILL.md) into their skills folder or [examples/AGENTS.md](examples/AGENTS.md) into your global agent instructions.
 
 ### Dashboard
 
@@ -88,7 +87,7 @@ One container can serve all your computers and agents. The image is built from t
 ```yaml
 services:
   good-habits:
-    build: https://github.com/weisser-dev/good-habits-mcp.git#v0.2.0
+    build: https://github.com/weisser-dev/good-habits-mcp.git#v0.3.0
     command: ["serve", "--host", "0.0.0.0", "--public-url", "https://habits.example.com"]
     environment:
       TZ: Europe/Berlin       # decides when a day, a week and the quiet hours begin
@@ -98,17 +97,10 @@ services:
       - "4664:4664"
 ```
 
-Connect the agents with the key from `docker compose exec good-habits good-habits link`:
+On every computer, install the package as above and connect its agents to the shared server. The key is in `data/access-key`:
 
 ```sh
-claude mcp add --scope user --transport http good-habits https://habits.example.com/mcp --header "Authorization: Bearer <key>"
-```
-
-```toml
-# ~/.codex/config.toml
-[mcp_servers.good-habits]
-url = "https://habits.example.com/mcp"
-http_headers = { Authorization = "Bearer <key>" }
+good-habits connect --url https://habits.example.com --key-file access-key
 ```
 
 An agent that only has SSH access to the Docker host can use MCP over stdio: `ssh <host> docker exec -i <container> good-habits mcp`.
@@ -121,15 +113,26 @@ The plan presets (`claude-pro`, `claude-max`, `codex-plus`, `codex-pro`, `gemini
 - **Reset:** the length of the window in hours, for example 5, 24 or 168. It opens with the first task.
 - **Agents:** the names of the agents that run on this plan. Unknown agents use the first subscription.
 
+### Real plan usage
+
+The dashboard and `get_status` also show how full your plan really is, as far as the clients reveal it. Claude Code passes the usage of its 5-hour and 7-day windows to the status line (Pro and Max plans), Codex writes it into its session files. `good-habits` reads only these percentages and reset times, never your login. Other clients do not offer the numbers. The usage is information for you; it does not change any quest tokens.
+
+## Time windows and longer rhythms
+
+Your quests are your own data: they live in `config.json` of your server, never in the code. Besides the times per week, a quest can have
+
+- **time windows:** agents ask only then, for example 06:00-11:00 for the morning workout, or 11:30-13:30 and 15:30-17:00 for the dog walk. You can mark it as done at any time.
+- **a longer period:** once every 2 weeks for the bed sheets. It becomes due halfway and does not hold up the weekly goal before its last week.
+
 ## Set it up by talking
 
-Use the `setup` prompt of the server, or just ask: *"Make the gym three times a week, with a photo"*, *"I now have Codex Plus as well"*, *"No quest questions for the next two hours"*.
+Use the `setup` prompt of the server, or just ask: *"Make the gym three times a week, with a photo"*, *"I now have Codex Plus as well"*, *"Ask me about sport only in the morning"*, *"No quest questions for the next two hours"*.
 
 | Tool | Purpose |
 | --- | --- |
 | `start_task`, `finish_task` | Begin and complete a task |
 | `report_quest` | Record your answer: done or not yet |
-| `get_status` | Tokens per subscription, quests, running tasks |
+| `get_status` | Last question and answer, tokens and real usage per subscription, quests, running tasks |
 | `save_quest`, `remove_quest` | Change quests |
 | `save_subscription`, `remove_subscription` | Change AI subscriptions |
 | `update_settings`, `pause_questions` | Change the rules, or have some peace |
@@ -148,12 +151,13 @@ good-habits done <quest>        mark a quest as done
 good-habits skip [--hours N]    force skip: next task, or N hours
 good-habits serve               dashboard and MCP over HTTP
 good-habits link                personal link for your phone
+good-habits connect             set up or update your agents
 ```
 
 ## Good to know
 
 - **It is a nudge, not a lock.** It works because agents follow instructions and because you are honest with yourself. Anyone with access to your computer account can change the files.
-- **Everything stays local.** No account, no telemetry, no outgoing requests. What an agent reads through MCP, such as quest names, becomes part of its conversation with its provider.
+- **Everything stays local.** No account, no telemetry. The only outgoing connection is the one to your own shared server, if you use one. What an agent reads through MCP, such as quest names, becomes part of its conversation with its provider.
 - **Requests from other devices need the access key.** On the computer itself, every user account can open the dashboard, so think twice on shared machines.
 - **It is not medical help.** If you feel you cannot stop and it hurts your life, please talk to someone you trust or a professional.
 

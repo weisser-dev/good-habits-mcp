@@ -150,7 +150,7 @@ test('no questions in quiet hours, while paused, or right after "not yet"', () =
 
 test('quiet hours may cross midnight', () => {
   const night = { start: '22:00', end: '07:00' };
-  assert.deepEqual([21, 22, 3, 7].map((h) => engine.inQuietHours(night, at(MONDAY, h))), [false, true, true, false]);
+  assert.deepEqual([21, 22, 3, 7].map((h) => engine.inWindow(night, at(MONDAY, h))), [false, true, true, false]);
 });
 
 test('existing work is never blocked, charged or asked about', () => {
@@ -255,6 +255,75 @@ test('a refusal lists quests that would help', () => {
   assert.deepEqual(result.suggestedQuests.map((q) => q.id), ['walk', 'later']);
 });
 
+test('a quest with time windows is asked about only inside them', () => {
+  const windows = [{ start: '11:30', end: '13:30' }, { start: '15:30', end: '17:00' }];
+  const g = game({ ...free, quests: [quest('Dogs', { windows })], settings: { ...free.settings, maxQuestionsPerDay: 50 } });
+  const asked = [[10, 0], [11, 30], [14, 0], [15, 30], [17, 0]].map(([h, m]) => Boolean(g.start(at(MONDAY, h, m)).ask));
+  assert.deepEqual(asked, [false, true, false, true, false]);
+  assert.equal(g.done(at(MONDAY, 20), 'dogs').status, 'completed');
+});
+
+test('an open time window goes before quests that can wait', () => {
+  const g = game({ ...free, quests: [quest('Dishes'), quest('Bed', { windows: [{ start: '06:00', end: '11:00' }] })] });
+  assert.equal(g.start(at(MONDAY, 8)).ask.questId, 'bed');
+});
+
+test('a quest can count for several weeks', () => {
+  const g = game({ quests: [quest('Sheets', { timesPerWeek: 1, everyWeeks: 2 })] });
+  const mondays = [0, 1, 2, 3].map((week) => at(MONDAY + week * 7));
+  const first = g.progress(mondays[0])[0].mayWait ? 0 : 1; // the period may begin a week later
+  const status = (day) => g.progress(at(MONDAY + first * 7 + day))[0].status;
+  assert.deepEqual([0, 5, 6, 13].map(status), ['upcoming', 'upcoming', 'due', 'due']);
+  assert.equal(g.done(mondays[first], 'sheets').status, 'completed');
+  assert.deepEqual([7, 13, 14].map(status), ['week_complete', 'week_complete', 'upcoming']);
+});
+
+test('a quest of several weeks blocks the weekly goal only in its last week', () => {
+  const g = game({ quests: [quest('Sheets', { timesPerWeek: 1, everyWeeks: 2 })] });
+  const met = [0, 7].map((day) => engine.weeklyGoalMet(g.progress(at(MONDAY + day))));
+  assert.deepEqual([...met].sort(), [false, true]);
+});
+
+test('periods stay aligned when the clock changes', () => {
+  const g = game({ quests: [quest('Sheets', { timesPerWeek: 1, everyWeeks: 2 })] });
+  for (let day = 0; day < 400; day += 1) {
+    const [noon, night] = [at(MONDAY + day), at(MONDAY + day, 0, 1)].map((now) => g.progress(now)[0].mayWait);
+    assert.equal(noon, night);
+    assert.equal(noon, g.progress(at(MONDAY + day + 14))[0].mayWait);
+  }
+});
+
+test('the status tells when, by whom and what was asked last', () => {
+  const g = game(free);
+  const last = () => engine.getStatus(g.config, g.state, at(MONDAY, 13)).lastAsk;
+  assert.equal(last(), null);
+  g.start(at(MONDAY), { agent: 'Codex' });
+  assert.deepEqual(last(), { at: new Date(at(MONDAY)).toISOString(), questId: 'walk', name: 'Walk', askedBy: 'Codex', answer: null });
+  engine.postponeQuest(g.config, g.state, at(MONDAY), 'walk');
+  assert.equal(last().answer, 'not_yet');
+  g.done(at(MONDAY), 'walk');
+  assert.equal(last().answer, 'done');
+  assert.equal(engine.getStatus(g.config, g.state, at(MONDAY, 12, 10)).nextAskNotBefore, new Date(at(MONDAY, 12, 45)).toISOString());
+});
+
+test('real plan usage is stored per subscription, old reports do not win', () => {
+  const g = game();
+  const report = (now, usedPercent, extra) => engine.reportUsage(g.config, g.state, now, {
+    agent: 'Claude Code', windows: [{ minutes: 300, usedPercent, resetsAt: at(MONDAY, 15) }], ...extra,
+  });
+  const usage = (now) => engine.getStatus(g.config, g.state, now).subscriptions[0].realUsage;
+  assert.equal(usage(at(MONDAY)), null);
+  assert.equal(report(at(MONDAY), 42.04).status, 'saved');
+  report(at(MONDAY, 13), 10); // an idle session repeats an old number
+  assert.equal(usage(at(MONDAY, 13)).windows[0].usedPercent, 42);
+  assert.equal(usage(at(MONDAY, 16)).windows[0].usedPercent, null);
+  report(at(MONDAY, 16), 3, { windows: [{ minutes: 300, usedPercent: 3, resetsAt: at(MONDAY, 20) }] });
+  report(at(MONDAY, 16), 99);
+  assert.equal(usage(at(MONDAY, 16)).windows[0].usedPercent, 3);
+  assert.throws(() => report(at(MONDAY), 5, { at: at(MONDAY, 14) }), /in the past/);
+  assert.throws(() => report(at(MONDAY), Number.NaN), /percentage/);
+});
+
 test('invalid configuration is rejected with a clear message', () => {
   const bad = (input, pattern) => assert.throws(() => engine.normalizeConfig(input), pattern);
   bad({}, /quests must be a list/);
@@ -263,6 +332,8 @@ test('invalid configuration is rejected with a clear message', () => {
   bad({ quests: [quest('A', { timesPerWeek: 0 })] }, /timesPerWeek/);
   bad({ quests: [quest('A', { proof: 'video' })] }, /proof/);
   bad({ quests: [], settings: { quietHours: { start: '24:00' } } }, /quietHours/);
+  bad({ quests: [quest('A', { windows: [{ start: '9' }] })] }, /time window/);
+  bad({ quests: [quest('A', { everyWeeks: 0 })] }, /everyWeeks/);
   bad({ quests: [], subscriptions: [{ name: 'A', resetHours: 0 }] }, /resetHours/);
 });
 

@@ -1,5 +1,5 @@
 const quest = (id, name, question, timesPerWeek, minutes, tokens, extra = {}) =>
-  ({ id, name, question, timesPerWeek, minutes, tokens, required: true, proof: 'none', ...extra });
+  ({ id, name, question, timesPerWeek, everyWeeks: 1, windows: [], minutes, tokens, required: true, proof: 'none', ...extra });
 
 const walk = quest('walk', 'Take a walk', 'Have you been outside for a 10-minute walk today?', 7, 10, 2);
 const workout = quest('workout', 'Work out', 'Have you worked out today?', 3, 30, 4);
