@@ -1,0 +1,22 @@
+{
+  "subscriptions": [
+    { "id": "claude-max", "name": "Claude Max", "agents": ["Claude Code", "Claude"], "allowance": 5, "resetHours": 5 },
+    { "id": "codex-plus", "name": "Codex (ChatGPT Plus)", "agents": ["Codex", "ChatGPT"], "allowance": 2, "resetHours": 5 }
+  ],
+  "quests": [
+    { "id": "walk", "name": "Take a walk", "question": "Have you been outside for a 10-minute walk today?", "timesPerWeek": 7, "minutes": 10, "tokens": 2, "required": true, "proof": "none" },
+    { "id": "workout", "name": "Go to the gym", "question": "Have you been to the gym today?", "timesPerWeek": 3, "minutes": 45, "tokens": 5, "required": true, "proof": "photo" },
+    { "id": "towels", "name": "Wash the towels", "question": "Have you washed the towels today?", "timesPerWeek": 1, "minutes": 10, "tokens": 2, "required": true, "proof": "none" },
+    { "id": "friend", "name": "Call or meet a friend", "question": "Have you talked to a friend today?", "timesPerWeek": 1, "minutes": 20, "tokens": 3, "required": false, "proof": "none" }
+  ],
+  "settings": {
+    "taskCosts": { "small": 1, "medium": 2, "large": 4 },
+    "askWhenSpentPercent": 80,
+    "askCooldownMinutes": 45,
+    "maxQuestionsPerDay": 4,
+    "snoozeMinutes": 45,
+    "quietHours": { "start": "00:00", "end": "06:00" },
+    "proofRetentionDays": 30
+  },
+  "web": { "host": "127.0.0.1", "port": 4664, "publicUrl": "" }
+}
